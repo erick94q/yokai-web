@@ -2468,6 +2468,22 @@ function openStatus(){
   const openNow = ranges.some(([a,b]) => mins >= a && mins < b);
   return { openNow, openToday, manual: !!aperturaHoy, mensaje: aperturaHoy ? "Hoy abrimos en horario especial." : "" };
 }
+/* Corte de pedidos: a partir de esta hora cada noche, la cocina ya no
+   acepta más pedidos por la web (necesita tiempo para preparar los
+   últimos antes de cerrar) — aunque el restaurante siga figurando
+   "Abierto ahora" hasta su cierre normal. Cambia este valor si se
+   quiere adelantar o atrasar el corte. Solo aplica en modo "auto": en
+   "abierto"/"cerrado" forzados a mano no hay una hora de cierre de la
+   que restar minutos. */
+const HORA_LIMITE_PEDIDOS = 22*60 + 45; // 22:45
+function pedidosCerrados(){
+  if(SCHEDULE.modo !== "auto") return false;
+  const ranges = horarioRangesHoy();
+  if(ranges.length === 0) return false; // ya cerrado hoy del todo, no hace falta este aviso aparte
+  const finNoche = ranges[ranges.length - 1][1];
+  const mins = new Date().getHours()*60 + new Date().getMinutes();
+  return mins >= HORA_LIMITE_PEDIDOS && mins < finNoche;
+}
 function paintStatus(el, openTxt, closedTxt){
   if(!el) return;
   const s = openStatus();
@@ -3237,6 +3253,16 @@ waSend.addEventListener("click", async () => {
      la URL encima (waWin.location.href), y eso sí funciona en Safari
      aunque pase tiempo de por medio. */
   const waWin = window.open("", "_blank");
+
+  if(pedidosCerrados()){
+    await showBrandModal({
+      char: "img/char-ramen.png",
+      title: "Ya no aceptamos más pedidos por hoy",
+      msg: "Nuestra cocina necesita tiempo para preparar bien los últimos pedidos antes de cerrar. ¡Te esperamos mañana!"
+    });
+    if(waWin && !waWin.closed) waWin.close();
+    return;
+  }
 
   if(!s.openNow){
     const seguir = await showBrandModal({
