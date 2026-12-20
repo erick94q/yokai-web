@@ -712,7 +712,8 @@ footer{
   display:flex;align-items:center;gap:8px;border:1.5px solid var(--line);
   border-radius:10px;padding:5px 9px;
 }
-.gyoza-flavor-row.agotado{opacity:.6;border-style:dashed}
+.gyoza-flavor-row.agotado,.mochi-flavor-row.agotado{opacity:.6;border-style:dashed}
+.mochi-flavor-row.agotado .mf-name{text-decoration:line-through;color:var(--dim)}
 .gyoza-flavor-row.agotado .mf-name{text-decoration:line-through;color:var(--dim)}
 .gyoza-flavor-row .mf-name{flex:1;font-weight:800;font-size:12px;line-height:1.15}
 .gyoza-flavor-row .qty{gap:6px}
@@ -1695,12 +1696,16 @@ function normalizePokeData(sheet){
 
 let POKE = normalizePokeData(null);
 let GYOZA_VARIANTS = toItems(DEFAULT_GYOZA_VARIANTS);
+/* Sabores de mochi de ejemplo (se usan si la hoja no trae filas "Mochi"). */
+const DEFAULT_MOCHI_FLAVORS = ["Fruta de la pasión", "Tarta de queso", "Mango"];
+let MOCHI_FLAVORS = toItems(DEFAULT_MOCHI_FLAVORS);
 
 /* Se llama tras leer (o intentar leer) POKE_SHEET_URL, para aplicar los
    datos reales al configurador de poke y a la lista de gyozas. */
 function applyPokeSheetData(sheet){
   POKE = normalizePokeData(sheet);
   GYOZA_VARIANTS = (sheet && sheet.gyozas && sheet.gyozas.length) ? sheet.gyozas : toItems(DEFAULT_GYOZA_VARIANTS);
+  MOCHI_FLAVORS = (sheet && sheet.mochis && sheet.mochis.length) ? sheet.mochis : toItems(DEFAULT_MOCHI_FLAVORS);
   if(typeof pokeConfig !== "undefined") pokeConfig.reload();
 }
 
@@ -1880,7 +1885,8 @@ function buildFromSheet(rows){
 
 /* ---- Lector de la hoja "Poke y Gyozas" ----
    Columnas esperadas: Grupo | Nombre | Precio | Disponible
-   - Grupo: Base / Tamaño / Proteína / Topping / Topping seco / Salsa / Gyoza
+   - Grupo: Base / Tamaño / Proteína / Topping / Topping seco / Salsa / Gyoza / Mochi
+     (Mochi = un sabor por fila; el precio del pack sigue saliendo de la carta)
    - Precio: en Tamaño es el precio de ese tamaño de poke (ej. 10,99€);
      en Topping es el extra si lo tiene (ej. +1€); en Gyoza no se usa
      (el precio del pack de gyozas se sigue tomando de la carta).
@@ -1891,9 +1897,9 @@ function buildPokeFromSheet(rows){
   const col = (r, name) => { const i = idx(name); return i >= 0 ? (r[i] || "").trim() : ""; };
   const GROUP_KEY = {
     "base": "bases", "tamano": "sizes", "proteina": "proteins",
-    "topping": "toppings", "topping-seco": "dry", "salsa": "sauces", "gyoza": "gyozas"
+    "topping": "toppings", "topping-seco": "dry", "salsa": "sauces", "gyoza": "gyozas", "mochi": "mochis"
   };
-  const out = { bases: [], sizes: [], proteins: [], toppings: [], dry: [], sauces: [], gyozas: [] };
+  const out = { bases: [], sizes: [], proteins: [], toppings: [], dry: [], sauces: [], gyozas: [], mochis: [] };
   for(const r of rows.slice(1)){
     const key = GROUP_KEY[slug(col(r, "grupo"))];
     const nombre = col(r, "nombre");
@@ -2708,7 +2714,6 @@ document.addEventListener("click", async e => {
 });
 
 /* ---- Selector de sabores de Mochi (2 unidades, combinables) ---- */
-const MOCHI_FLAVORS = ["Fruta de la pasión", "Tarta de queso", "Mango"];
 const MOCHI_PACK_SIZE = 2;
 let mochiState = {};
 let mochiPackPrice = 0;
@@ -2718,7 +2723,14 @@ function mochiTotal(){
 }
 function renderMochiFlavors(){
   const total = mochiTotal();
-  document.getElementById("mochiFlavors").innerHTML = MOCHI_FLAVORS.map(f => {
+  document.getElementById("mochiFlavors").innerHTML = MOCHI_FLAVORS.map(v => {
+    const f = v.name;
+    if(v.available === false){
+      return `
+      <div class="mochi-flavor-row agotado">
+        <span class="mf-name">${f} <span class="agotado-tag">Agotado</span></span>
+      </div>`;
+    }
     const n = mochiState[f] || 0;
     return `
     <div class="mochi-flavor-row">
@@ -2764,7 +2776,7 @@ document.addEventListener("click", e => {
   }
 });
 document.getElementById("mochiConfirm").addEventListener("click", () => {
-  const parts = MOCHI_FLAVORS.filter(f => mochiState[f] > 0).map(f => `${mochiState[f]}x ${f}`);
+  const parts = MOCHI_FLAVORS.filter(v => v.available !== false && mochiState[v.name] > 0).map(v => `${mochiState[v.name]}x ${v.name}`);
   const detail = parts.join(", ");
   const key = "Mochi";
   const item = cart.find(i => i.key === key && i.detail === detail);
@@ -3494,7 +3506,7 @@ addEventListener("pageshow", e => {
   if(e.persisted) checkForPageUpdate(); // vuelve de la caché de navegación (atrás/adelante)
 });
 
-/* ---- Carga: opciones de Poke y variantes de Gyoza (hoja aparte, ver POKE_SHEET_URL) ---- */
+/* ---- Carga: opciones de Poke, variantes de Gyoza y sabores de Mochi (hoja aparte, ver POKE_SHEET_URL) ---- */
 (async function(){
   let sheet = null;
   if(POKE_SHEET_URL){
